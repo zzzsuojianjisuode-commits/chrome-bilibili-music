@@ -17,8 +17,6 @@ internal sealed class ChromeTabs {
  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
  [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd,int cmd);
  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
- [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
- [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,uint message,IntPtr w,IntPtr l);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,System.Text.StringBuilder s,int n);
  sealed record Tab(IntPtr Window,AutomationElement Element,Song? Track,string Bv,bool Selected);
  readonly List<Tab> matching=[];
@@ -94,10 +92,10 @@ internal sealed class ChromeTabs {
  }
  static readonly SemaphoreSlim changing=new(1);
  static long launchAt;
- public static async Task<(string,Song?)> Go(Song preferred,bool specific,bool sessionExists){
+ public static async Task<(string,Song?)> Go(Song preferred,bool reveal,bool sessionExists){
   if(!await changing.WaitAsync(0))return ("Chrome 正在打开",null);
   var until=Environment.TickCount64+5500;
-  var work=Task.Run(()=>{try{return new ChromeTabs().Navigate(preferred,specific,sessionExists,until);}finally{changing.Release();}});
+  var work=Task.Run(()=>{try{return new ChromeTabs().Navigate(preferred,reveal,sessionExists,until);}finally{changing.Release();}});
   try{return await work.WaitAsync(TimeSpan.FromSeconds(7));}
   catch(TimeoutException){return ("Chrome 响应慢，暂不新建标签页",null);}
  }
@@ -107,24 +105,27 @@ internal sealed class ChromeTabs {
  }
  Tab? ChooseTab(Song target)=>matching.OrderByDescending(t=>t.Track==target)
   .ThenByDescending(t=>t.Bv==target.Bv).ThenByDescending(t=>t.Selected).FirstOrDefault();
- string? HoldLaunch(bool specific,bool sessionExists,long now){
-  if(sessionExists)return specific?"请保持 Chrome 播放页可见后选歌":"沿用当前 Chrome 播放页面";
+ string? HoldLaunch(bool reveal,bool sessionExists,long now){
+  if(sessionExists)return "沿用当前 Chrome 播放页面";
   if(windows>0 && (tabs==0||errors!=0))return "未能确认 Chrome 标签页，请恢复浏览器窗口后重试";
   if(launchAt!=0&&now-launchAt<15000)return "等待 Chrome 加载";
   return null;
  }
- (string,Song?) Navigate(Song target,bool specific,bool sessionExists,long until){
+ (string,Song?) Navigate(Song target,bool reveal,bool sessionExists,long until){
   Scan();
   if(Environment.TickCount64>until)return ("Chrome 响应慢，暂不新建标签页",null);
   var tab=ChooseTab(target);
   if(tab==null){
-   var hold=HoldLaunch(specific,sessionExists,Environment.TickCount64);
+   var hold=HoldLaunch(reveal,sessionExists,Environment.TickCount64);
    if(hold!=null)return (hold,null);
+   if(!reveal&&windows>0)return ("请连接 Chrome 扩展，或点「转到 Chrome」打开播放页",null);
    var start=new ProcessStartInfo(ChromePath()){UseShellExecute=false};
+   if(!reveal)start.ArgumentList.Add("--start-minimized");
    start.ArgumentList.Add(target.Url+"&autoplay=1");
    Process.Start(start)?.Dispose();launchAt=Environment.TickCount64;
    return ("已打开 Chrome  ·  "+target.Name,target);
   }
+  if(!reveal)return ("请连接 Chrome 扩展后再后台选曲",null);
   var h=tab.Window;Foreground(h);
   if(!tab.Selected){
    if(tab.Element.TryGetCurrentPattern(SelectionItemPattern.Pattern,out var sel))((SelectionItemPattern)sel).Select();
@@ -134,20 +135,7 @@ internal sealed class ChromeTabs {
   }
   var current=Page(h);
   if(current!=null&&current!=target&&current.Bv!=tab.Bv)return ("播放页已变化，已取消跳转",null);
-  if(!specific||current==target)return ("已切回 Chrome 的 MV 页面",current??tab.Track);
-  if(current==null||GetForegroundWindow()!=h||Environment.TickCount64>until)return ("已找到播放页，请切回 Chrome 后再选歌",null);
-  var box=Box(h);
-  if(box==null||!box.TryGetCurrentPattern(ValuePattern.Pattern,out var pat))return ("Chrome 地址栏暂不可用",null);
-  var value=(ValuePattern)pat;
-  if(value.Current.IsReadOnly||FromUrl(value.Current.Value)!=current)return ("播放页已变化，已取消跳转",null);
-  box.SetFocus();Thread.Sleep(80);
-  if(GetForegroundWindow()!=h||!box.Current.HasKeyboardFocus||FromUrl(value.Current.Value)!=current)return ("请保持 Chrome 播放页在前台再选歌",null);
-  value.SetValue(target.Url+"&autoplay=1");Thread.Sleep(100);
-  if(GetForegroundWindow()!=h||!box.Current.HasKeyboardFocus||FromUrl(value.Current.Value)!=target)return ("未确认播放地址，已取消跳转",null);
-  // Commit only to the specific verified Chrome window, never to the global input queue.
-  if(!PostMessage(h,0x100,(IntPtr)13,(IntPtr)0x001C0001))return ("Chrome 无法接收跳转",null);
-  PostMessage(h,0x101,(IntPtr)13,(IntPtr)unchecked((int)0xC01C0001));
-  return ("正在切换  ·  "+target.Name,target);
+  return ("已切回 Chrome 的 MV 页面",current??tab.Track);
  }
  public Song? SingleMatch(string bv){
   var matches=matching.Where(t=>t.Bv==bv&&t.Track!=null).ToArray();

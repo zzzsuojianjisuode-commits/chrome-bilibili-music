@@ -34,3 +34,4 @@ result.txt
 sim-result.txt
 Thumbs.db
 Desktop.ini
+!extension/manifest.json

@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "弯道电台 · Chrome 联动",
+  "version": "1.0.0",
+  "description": "在后台控制弯道电台支持的两个 B 站 MV 合集。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1qVSvMbxEoG9e39iZi4cFGoAWkyvHJ/VD8aghGRIGcS4y71h/TVptpOAvZPgtdPe2SkD/dIvRM+25gDmDKx4vQ/bh+RpBMuG94OEpT/6LWp+GiMTT4m817cxzF8sIZ1Q0aEWGHtoomJramziq2wVNxcKMmexx+xsEm1gMht40djYrdapSlyY5wYI8ZuXm2WbeM6oyRnREBkoGUPZKi1WV5pvL7zD7r11gyb7tNriKOfN8kTIIFTcPZiosQdC9c4knN42Ed6nN70SdtUDgRLmNGuA+D7ToccIP0yWxW8x0tbjwTn7ENIwlDCLnPuFl7JORDB/Sz0bFDyRDogSdNLCJQIDAQAB",
+  "permissions": [
+    "nativeMessaging",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://www.bilibili.com/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "弯道电台 · 点击重新连接"
+  }
+}

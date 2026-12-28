@@ -113,7 +113,11 @@ public partial class Main :Window{
  readonly Forms.NotifyIcon tray=new();
  bool exiting,busy,opening,sending;
  long movingUntil,movingSince,playUntil;
- Song? playExpected;
+ Song? playExpected,queued;
+ bool linked;
+ long nextRetry;
+ double? playSample;
+ int requestVersion;
  Song? moveFrom,moveTarget;
  double fromTime,fromTotal;
  bool loading=>Environment.TickCount64<movingUntil;
@@ -157,7 +161,7 @@ public partial class Main :Window{
   Up.Click+=async(_,_)=>await Handle(3);Down.Click+=async(_,_)=>await Handle(4);
   ShowHud.Click+=async(_,_)=>await Handle(5);Early.Click+=async(_,_)=>await Handle(6);Late.Click+=async(_,_)=>await Handle(7);
   Position.Click+=async(_,_)=>await Handle(8);Reset.Click+=(_,_)=>Shift(0);
-  ChromeMode.Click+=async(_,_)=>await OpenChrome(null);
+  ChromeMode.Click+=async(_,_)=>await OpenChrome(null,true);
   AutoPlay.Click+=(_,_)=>{prefs.AutoStart=!prefs.AutoStart;Save();Draw();};
   Bind.Click+=(_,_)=>{
    if(Songs.SelectedItem is Song t && status!=null && Math.Abs(t.Seconds-status.Total)<4){
@@ -225,33 +229,84 @@ public partial class Main :Window{
 
  }
  async Task Selected(){if(Songs.SelectedItem is Song s)await OpenChrome(s);}
- async Task OpenChrome(Song? requested){
-  if(opening||exiting)return;
+ void CancelStart(){
+  requestVersion++;playUntil=0;playExpected=null;playSample=null;
+ }
+ void ExpectStart(Song target){
+  chrome.Anchor=playExpected=target;
+  var now=Environment.TickCount64;
+  playUntil=now+20000;nextRetry=now+600;readAt=0;
+  if(status?.Song!=target)BeginChange(target,"正在加载  ·  "+target.Name);
+  else {movingUntil=0;Notify("正在播放  ·  "+target.Name);}
+ }
+ async Task OpenChrome(Song? requested,bool reveal=false){
+  if(exiting)return;
+  if(opening){if(requested!=null)queued=requested;return;}
   opening=true;
   try{
-   if(status==null){
-    if(!busy)await Tick();
-    else await Task.Delay(450);
-   }
+   if(!reveal){CancelStart();movingUntil=0;}
+   if(status==null&&!busy)await Tick();
    var current=status?.Song;
    var track=requested??current??Radio.Library.FirstOrDefault(t=>t.Key==prefs.Recent)??Radio.Library[0];
-   var specific=requested!=null&&requested!=current;
-   Notify("正在查找 Chrome 播放页");
-   var result=await ChromeTabs.Go(track,specific,status!=null);
+   if(reveal){
+    var (message,_)=await ChromeTabs.Go(track,true,status!=null);
+    Notify(message);return;
+   }
+   var answer=await ChromeLink.Send(requested==null?"resume":"select",track);
    if(exiting)return;
-   var (text,mv)=result;
+   if(answer!=null){
+    linked=true;Probe("extension "+answer.state+" "+answer.key);
+    if(answer.state is "loading" or "ready" or "timeout"){
+     ExpectStart(requested??answer.Track??track);
+    }else Notify("Chrome 播放页已变化，请重试");
+    return;
+   }
+   if(linked){Notify("Chrome 扩展正在重连，请稍后再试");return;}
+   if(status!=null){
+    if(requested!=null&&requested!=current){
+     Notify("后台选曲需要连接 Chrome 扩展");return;
+    }
+    if(status.Playing)return;
+    if(current!=null)ExpectStart(current);
+    var radio=chrome;
+    await Task.Run(()=>radio.Resume()).WaitAsync(TimeSpan.FromSeconds(3));
+    readAt=0;return;
+   }
+   var (text,mv)=await ChromeTabs.Go(track,false,false);
    Notify(text);Probe(text);
-   if(mv!=null){
-    chrome.Anchor=mv;
-    if(specific||status==null){playExpected=mv;playUntil=Environment.TickCount64+25000;}
-    if(status==null||specific)BeginChange(mv,"正在加载  ·  "+mv.Name);
-   }
-   if(!specific&&status is {Playing:false} && (mv==null||mv==current||current==null)){
-    var r=chrome;await Task.Run(()=>r.Resume()).WaitAsync(TimeSpan.FromSeconds(3));
-   }
-   readAt=0;
+   if(mv!=null)ExpectStart(mv);
   }catch(Exception e){Notify("Chrome   "+e.Message);}
-  finally{opening=false;}
+  finally{
+   opening=false;
+   if(queued is Song pending){queued=null;_=OpenChrome(pending);}
+  }
+ }
+ async Task CheckStart(LinkReply? page){
+  if(playExpected is not Song target)return;
+  var now=Environment.TickCount64;
+  if(now>=playUntil){
+   CancelStart();movingUntil=0;
+   Notify("播放未确认，请检查 Chrome 的自动播放或网络");return;
+  }
+  bool matched=status?.Song==target;
+  if(matched&&status!.Playing){
+   if(playSample is double before&&status.Position>before+.05){
+    Probe("playing "+target.Key);CancelStart();
+    if(page?.muted==true)Notify("Chrome 播放页已静音");
+   }else playSample=status.Position;
+   return;
+  }
+  playSample=null;
+  if(now<nextRetry)return;
+  nextRetry=now+1250;
+  if(page!=null){
+   if(page.Track==target&&page.state is "loading" or "ready")
+    await ChromeLink.Send("ensure",target);
+  }else if(matched){
+   var radio=chrome;
+   try{await Task.Run(()=>radio.Resume()).WaitAsync(TimeSpan.FromSeconds(2));}
+   catch(TimeoutException){Probe("resume timeout");}
+  }else chrome.Anchor=target;
  }
  void BeginChange(Song? target,string text){
   movingSince=Environment.TickCount64;movingUntil=movingSince+23000;
@@ -263,7 +318,7 @@ public partial class Main :Window{
  void FinishChange(){
   if(movingUntil==0)return;
   var elapsed=Environment.TickCount64-movingSince;
-  if(status!=null && (status.Song!=moveFrom&&status.Song!=null||Math.Abs(status.Total-fromTotal)>.25||status.Position+2<fromTime)){
+  if(status!=null && (playExpected==null||status.Song==playExpected) && (status.Song!=moveFrom&&status.Song!=null||Math.Abs(status.Total-fromTotal)>.25||status.Position+2<fromTime)){
    Probe("arrived "+status.Song?.Key+" after="+elapsed);movingUntil=0;noteUntil=0;return;
   }
   if(!loading){
@@ -279,18 +334,26 @@ public partial class Main :Window{
   try{
    if(id<=2){
     int dir=id==0?-1:id==1?1:0;
-    if(chrome.Current==null||status==null){
+    if(sending||opening)return;
+    if((!linked&&chrome.Current==null)||status==null){
      if(loading){Notify("正在等待 Chrome 加载");return;}
      if(!fromPad&&id==2)await OpenChrome(null);
      else Notify("请先打开播放列表");return;
     }
-    playUntil=0;
-    if(sending||(dir!=0&&loading&&Environment.TickCount64-movingSince<1500))return;
+    if(dir!=0&&loading&&Environment.TickCount64-movingSince<1500)return;
+    CancelStart();
     sending=true;
     try{
      var r=chrome;
      var action=(fromPad?(id==0?"L3 双击  ·  ":id==1?"R3 双击  ·  ":"手柄  ·  "):"")+(dir==0?(status.Playing?"暂停":"继续"):dir<0?"上一首":"下一首");
      Probe(action);
+     if(dir==0&&!status.Playing){await OpenChrome(null);return;}
+     if(linked&&status.Song is Song selected){
+      if(dir!=0){await OpenChrome(Radio.Step(selected,dir));return;}
+      var reply=await ChromeLink.Send("pause",selected);
+      Notify(reply?.state=="ready"&&!reply.playing?action:"暂停未确认，请重试");
+      readAt=0;return;
+     }
      if(dir!=0)BeginChange(status.Song is Song previous?Radio.Step(previous,dir):null,action);
      else {Notify(action);Draw();}
      using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -307,7 +370,7 @@ public partial class Main :Window{
     finally{sending=false;}
    }else if(id==3||id==4){
     var d=id==3?5:-5;
-    if(chrome.Current!=null){
+    if(status!=null){
      int? v=Radio.Volume(d);Level.Text=v+"%";Notify(v==null?"找不到 Chrome 音频会话":$"Chrome 音量  {v}%");
     }else Notify("请先播放收藏夹中的 MV");
    }else if(id==5){prefs.Show=!prefs.Show;Save();Notify(prefs.Show?"歌词已开启":"歌词已隐藏");}
@@ -323,20 +386,30 @@ public partial class Main :Window{
   try{
    var now=Environment.TickCount64;
    if(now-readAt>480||readAt==0){
-    var activeRadio=chrome;
-    try{
-     status=await Task.Run(()=>activeRadio.Read()).WaitAsync(TimeSpan.FromSeconds(2.4));
-     readAt=Environment.TickCount64;
-    }catch(Exception e){
-     Probe("session reset "+e.GetType().Name);chrome=new Radio{Anchor=status?.Song};readAt=now;
-     if(!loading)Notify("重新连接 Chrome");
+    var version=requestVersion;
+    var page=await ChromeLink.Send("state");
+    if(exiting||version!=requestVersion)return;
+    if(linked!=(page!=null))Probe(page==null?"extension disconnected":"extension connected");
+    linked=page!=null;
+    if(page!=null){
+     if(page.state is not ("timeout" or "error" or "changed")){
+      status=page.Playback;
+      if(status?.Song!=null)chrome.Anchor=status.Song;
+      readAt=Environment.TickCount64;
+     }
+    }else{
+     var activeRadio=chrome;
+     try{
+      var media=await Task.Run(()=>activeRadio.Read()).WaitAsync(TimeSpan.FromSeconds(2.4));
+      if(version!=requestVersion)return;
+      status=media;readAt=Environment.TickCount64;
+     }catch(Exception e){
+      Probe("session reset "+e.GetType().Name);chrome=new Radio{Anchor=status?.Song};readAt=now;
+      if(!loading)Notify("重新连接 Chrome");
+     }
     }
     FinishChange();
-    if(status!=null&&playUntil>now&&status.Song!=playExpected)chrome.Anchor=playExpected;
-    if(status!=null&&playUntil>now&&status.Song==playExpected){
-     playUntil=0;
-     if(!status.Playing)try{await Task.Run(()=>activeRadio.Resume()).WaitAsync(TimeSpan.FromSeconds(2));}catch{Notify("请在 Chrome 中点一下播放");}
-    }
+    await CheckStart(page);
    }
    if(exiting)return;
    if(IsVisible&&now-lastRefresh>20000){lastRefresh=now;Songs.Items.Refresh();}
@@ -362,10 +435,10 @@ public partial class Main :Window{
    }
   }
   var active=now<noteUntil;
-  string info="Chrome";
+  string info=linked?"Chrome · 已连接":"Chrome";
   AutoPlay.Content=prefs.AutoStart?"启动自动播放  ·  开":"启动自动播放  ·  关";
   Notice.Text=active?note:conflicts.Length>0?"快捷键被占用   Ctrl + Alt +"+conflicts:
-    "双击选曲会复用 Chrome 播放页。音量调整会影响整个 Chrome。";
+    linked?"Chrome 扩展已连接  ·  双击歌曲后台播放":"Chrome 扩展未连接  ·  后台选曲需要启用扩展";
   Mode.Text=status==null?"":info+(status.Playing?"":"   ·   已暂停");
   ShowHud.Foreground=prefs.Show?peach:System.Windows.Media.Brushes.Gray;
   LockHud.Content=prefs.Locked?"解锁拖动":"锁定穿透";

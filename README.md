@@ -1,8 +1,8 @@
 # 弯道电台 · RoadRadio
 
-在 Windows 11 上用 Google Chrome 后台播放 B 站 MV。WPF 迷你播放器显示当前歌词、封面和播放进度，支持全局快捷键与 XInput 手柄。使用 Windows 媒体会话控制播放，使用 Chrome 的辅助功能接口定位标签页。无需内置浏览器、浏览器扩展或游戏注入。
+在 Windows 11 上用 Google Chrome 后台播放 B 站 MV。WPF 迷你播放器显示当前歌词、封面和播放进度，支持全局快捷键与 XInput 手柄。本地 Chrome 扩展负责后台选曲和读取播放进度。无需内置浏览器或游戏注入。
 
-当前支持[王力宏歌曲音乐合集](https://www.bilibili.com/video/BV1U14y1K7hy/)和[周杰伦全 MV](https://www.bilibili.com/video/BV1fx411N7bU/)。曲库按分 P 建立索引，后台播放及连播顺序由 B 站页面决定。
+当前支持[王力宏歌曲音乐合集](https://www.bilibili.com/video/BV1U14y1K7hy/)和[周杰伦全 MV](https://www.bilibili.com/video/BV1fx411N7bU/)。曲库按分 P 建立索引，扩展连接时上下首按曲库顺序循环，自动连播由 B 站页面决定。
 
 ## 从源码运行
 
@@ -11,12 +11,23 @@
 ```powershell
 .\build.ps1
 python -X utf8 tools/import_library.py
-.\dist\RoadRadio.exe
+.\dist\install-bridge.ps1
 ```
 
 首次构建需要联网还原 NuGet 依赖。在另一台电脑运行发布目录需要安装 .NET 10 Desktop Runtime。导入脚本只读两个公开合集的分 P 信息，生成本地 `dist/tracks.json`，遇到已有索引会停止。可用 `--out dist-new` 导入到新目录，核对分 P 顺序后再合并。
 
-启动后会尝试复用已打开的 MV 标签页，找不到时打开最近播放的曲目。Chrome 限制自动播放时，请在页面点一次播放。右下角列表可搜索、双击选曲。关闭窗口会收进托盘，点「…」可退出或关闭启动自动播放。
+## 连接 Chrome
+
+1. 在常用 Chrome 配置文件里打开 `chrome://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」，选择 `dist\Chrome`。保持该目录在原位置。
+2. 双击 `dist\RoadRadio.exe`。打开右下角播放列表，确认显示「Chrome 扩展已连接」。搜索后双击歌曲，或选中后点「播放选曲」。已有 MV 页会在原标签里切歌，没有时会请求新建后台标签。Chrome 未运行时电台会尝试启动它。
+3. 要查看网页，点「…」里的「转到 Chrome」。关闭主界面会收进托盘，在「…」里可以退出或关闭启动自动播放。
+
+电台会核对目标分 P、时长和实际播放进度，未开始时会在 20 秒内重试。若提示播放未确认，请查看 B 站页面是否还在加载、要求登录或需要首次手动播放。电台不会取消网页或标签的静音。扩展未连接时可以通过 Windows 媒体会话控制已识别的播放页，双击任意歌曲需要连接扩展。
+
+扩展具有 www.bilibili.com 的站点权限，只操作上面两部合集的普通播放页。它通过 [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 启动本地辅助程序，使用当前用户的 Windows 命名管道传递控制指令和播放状态。无需网络监听端口或复制 Cookie。安装脚本只为当前用户注册此扩展的本机通信组件。
+
+- 扩展图标出现 `!` 时，确认安装目录未移动，点图标重连。更新扩展代码后在扩展管理页点重新加载。更新辅助程序前先停用扩展。
+- 要移除联动，先在 Chrome 移除扩展，再运行原目录的 `.\dist\install-bridge.ps1 -Uninstall`。移动目录前先注销，移动完成后从新目录重新安装。
 
 ## 歌词和图片
 
@@ -43,14 +54,17 @@ python -X utf8 tools/match_assets.py --key BV1fx411N7bU_P052 --lyrics --covers
 | Ctrl + Alt + P / C / M | | 轮换位置 / 展开控制 / 主界面 |
 | Ctrl + Alt + [ 或 ] | | 当前曲目歌词提前或延后 0.5 秒 |
 
-按压摇杆的双击间隔约 420 毫秒。程序不拦截游戏操作，Steam Input 重映射可能改变按键。若 Chrome 只报告合集名且多首歌时长相近，可选中对应标签，或选择歌曲后点「绑定当前分 P」。
+按压摇杆的双击间隔约 420 毫秒。程序不拦截游戏操作，Steam Input 重映射可能改变按键。未连接扩展时，若 Chrome 只报告合集名且多首歌时长相近，可选中对应标签，或选择歌曲后点「绑定当前分 P」。
 
 ## 验证
 
 ```powershell
 python -X utf8 tests/offline.py
+node --test tests/worker.test.js
+# 构建后、首次加载扩展前可单独验证本机通信
+python -X utf8 tests/bridge.py
 ```
 
-离线集成测试使用合成的曲目信息、模拟手柄和媒体会话，覆盖单击、双击、同长曲目、会话中断、超时重试和防止误控其他视频。首次构建仍需 NuGet 依赖。真实手柄、游戏浮窗和 Chrome 页面跳转需要在 Windows 桌面验证。
+离线集成测试使用合成的曲目信息、模拟手柄和媒体会话，覆盖单击、双击、同长曲目、会话中断、超时重试和防止误控其他视频。另有模拟标签页和播放器的扩展测试（Node.js 20+），覆盖后台创建和复用、跨合集选曲、连续选曲和过时指令。首次构建仍需 NuGet 依赖。真实手柄、游戏浮窗和 Chrome 页面跳转需要在 Windows 桌面验证。
 
 `src` 为 WPF 项目，`tests` 存放测试，`tools` 存放曲库和资源工具。仅在构建目录运行程序，避免将本地数据提交到公开仓库。

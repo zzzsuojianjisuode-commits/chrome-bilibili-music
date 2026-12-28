@@ -27,7 +27,7 @@ namespace Sim{
   }
   public Timeline GetTimelineProperties()=>new(TimeSpan.Zero,TimeSpan.FromSeconds(Session.Now.Seconds),DateTimeOffset.Now);
   public Info GetPlaybackInfo()=>new(Session.Playing?GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing:GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused,1);
-  public Task<bool> TryPlayAsync(){Session.Playing=true;return Task.FromResult(true);}
+  public Task<bool> TryPlayAsync(){Session.Log+="P";Session.Playing=true;return Task.FromResult(true);}
   public Task<bool> TryTogglePlayPauseAsync(){Session.Playing=!Session.Playing;Session.Log+="P";return Task.FromResult(true);}
   Task<bool> Skip(int dir){
    if(Session.Reject)return Task.FromResult(false);
@@ -77,6 +77,33 @@ namespace Road{
     var start=Environment.TickCount64;await Sample();
     Check(Environment.TickCount64-start<1100&&chrome.Current!=null&&pad.Enabled,"slow Chrome tab enumeration does not block controller");
     await Task.Delay(3550);await Sample();Check(song==Session.Now,"late page confirmed");
+    Session.Gone=true;
+    var page=Radio.Library[196];double pos=0;bool running=false;
+    int attempts=0, selects=0;
+    LinkReply Reply()=>new("ready",page.Key,pos,page.Seconds,running);
+    ChromeLink.Mock=(cmd,target)=>{
+     if(cmd=="select"){selects++;page=target!;pos=0;running=false;return new("loading",page.Key);}
+     if(cmd=="ensure"&&target==page){attempts++;running=true;}
+     if(cmd=="pause")running=false;
+     return Reply();
+    };
+    await Sample();await Handle(2);await Sample();
+    Check(linked&&playExpected==page&&!status!.Playing,"paused reply does not clear pending resume");
+    nextRetry=0;await Sample();await Sample();
+    Check(attempts==1&&status!.Playing&&playExpected==page,"retry and wait for movement");
+    pos=1;await Sample();Check(playExpected==null,"progress confirms playback");
+    await Handle(2);nextRetry=0;await Sample();
+    Check(!running&&attempts==1,"explicit pause cancels retries");
+    await OpenChrome(Radio.Library[37]);await Sample();
+    Check(selects==1&&page==Radio.Library[37]&&song==page&&!loading,"direct cross-album selection");
+    await OpenChrome(page);nextRetry=0;await Sample();
+    Check(selects==2&&attempts==2&&running,"same song starts playback");
+    await Sample();await Press(r,2);await Sample();
+    Check(selects==3&&page==Radio.Library[38],"R3 with extension and no media session");
+    page=Radio.Library[75];nextRetry=0;await Sample();
+    Check(attempts==2&&!running,"never resume a different page");
+    playUntil=1;await Sample();
+    Check(playExpected==null&&!loading&&note.Contains("未确认"),"timeout clears retries");
    }catch(Exception e){File.AppendAllText(path,e.ToString());}finally{pad.Stop();}
   }
  }

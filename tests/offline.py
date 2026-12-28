@@ -4,7 +4,7 @@ import json, subprocess, tempfile
 src=Path(__file__).resolve().parents[1]/"src"
 root=src.parent/"obj"/"simulation"
 root.mkdir(exist_ok=True,parents=True)
-for p in ["RoadRadio.csproj","Main.xaml","Hud.xaml","Hud.cs","Radio.cs","Pad.cs","Program.cs","ChromeTabs.cs"]:
+for p in ["RoadRadio.csproj","Main.xaml","Hud.xaml","Hud.cs","Radio.cs","Pad.cs","Program.cs","ChromeTabs.cs","ChromeLink.cs"]:
  s=(src/p).read_text(encoding="utf-8-sig")
  if p=="Pad.cs":
   s=s[:s.index(' [DllImport("xinput')] + ''' static uint XInputGetState(uint index,out State state){
@@ -22,6 +22,13 @@ for p in ["RoadRadio.csproj","Main.xaml","Hud.xaml","Hud.cs","Radio.cs","Pad.cs"
  }
  '''+s[s.index(' static string ChromePath'):]
   s=s[:s.index('  Scan();\n  if(Environment.TickCount64>until')]+'  throw new Exception("No navigation in offline test");\n }\n'+s[s.index(' public Song? SingleMatch'):]
+ if p=="ChromeLink.cs":
+  s=s[:s.index("internal static class ChromeLink")] + """
+internal static class ChromeLink {
+ internal static Func<string,Song?,LinkReply?> Mock=(_,_)=>null;
+ internal static Task<LinkReply?> Send(string cmd,Song? target=null)=>Task.FromResult(Mock(cmd,target));
+}
+"""
  if p=="Program.cs":
   s=s.replace('await w.Test();','await w.Simulation();').replace('Local\\\\RoadRadio','Local\\\\SimOnlyRoadRadio')
  (root/p).write_text(s,encoding='utf8')
@@ -45,5 +52,5 @@ with tempfile.TemporaryDirectory(dir=root.parent) as directory:
  subprocess.run([str(out/'RoadRadio.exe'),'--test'],cwd=out,timeout=60,check=True)
  result=(out/'sim-result.txt').read_text(encoding='utf-8-sig')
  print(result)
- if result.count('PASS ')!=18 or 'FAIL ' in result:
+ if result.count('PASS ')!=27 or 'FAIL ' in result:
   raise SystemExit('Offline integration check failed')
