@@ -1,0 +1,36 @@
+# Windows, .NET and local build files
+.vs/
+.vscode/
+.idea/
+**/bin/
+**/obj/
+dist/
+publish/
+*.exe
+*.dll
+*.pdb
+*.log
+*.user
+__pycache__/
+*.py[cod]
+.env*
+*.local.*
+# Keep the private catalog, lyric files, album art and diagnostics local.
+*.json
+*.csv
+*.lrc
+*.zip
+*.jpg
+*.webp
+*.png
+!src/cover.png
+歌词/
+封面/
+outputs/
+data/
+controller-check.txt
+bootcheck.txt
+result.txt
+sim-result.txt
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,3 @@
+封面文件为 src/cover.png。使用内置 image_gen 工具生成，提示词如下。
+
+Square album artwork, full bleed. A solitary small silver 1990s Japanese sport coupe seen from the back, tiny red tail lights on, on a curving two-lane mountain road by the sea, blue hour, layered misty coastal headlands stretching into the distance, last pale apricot strip of dusk on the horizon under a large soft dusky blue sky. Minimal cinematic analog 35mm photograph, restrained fine grain, poetic negative space, moody low saturation blue slate, charcoal, muted peach. A single graceful S bend leads from foreground into center, car at lower center, strong clean silhouettes that read clearly at thumbnail size. No text, graphics, logos, road signs, frames or people.

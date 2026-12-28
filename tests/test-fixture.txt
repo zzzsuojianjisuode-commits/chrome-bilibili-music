@@ -1,0 +1,83 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using Road;
+using Sim;
+namespace Sim{
+ enum GlobalSystemMediaTransportControlsSessionPlaybackStatus{Paused,Playing}
+ class GlobalSystemMediaTransportControlsSessionManager{
+  public static Task<GlobalSystemMediaTransportControlsSessionManager> RequestAsync()=>Task.FromResult(new GlobalSystemMediaTransportControlsSessionManager());
+  static readonly GlobalSystemMediaTransportControlsSession one=new();
+  public GlobalSystemMediaTransportControlsSession[] GetSessions()=>Session.Gone?[]:[one];
+ }
+ static class Session{
+  public static volatile int Buttons,ScanDelay,MetaDelay;
+  public static volatile bool Playing=true,Gone,Other,Reject;
+  public static Song Now=Radio.Library[196];
+  public static string Log="";
+ }
+ record Props(string Title);
+ record Timeline(TimeSpan Position,TimeSpan EndTime,DateTimeOffset LastUpdatedTime);
+ record Info(GlobalSystemMediaTransportControlsSessionPlaybackStatus PlaybackStatus, double? PlaybackRate);
+ class GlobalSystemMediaTransportControlsSession {
+  public string SourceAppUserModelId=>"Chrome";
+  public async Task<Props> TryGetMediaPropertiesAsync(){
+   await Task.Delay(Session.MetaDelay);
+   return new Props(Session.Other?"other":Session.Now.Artist=="周杰伦"?"【经典】周杰伦全MV 【200P】":"【音乐MV】王力宏歌曲音乐合集");
+  }
+  public Timeline GetTimelineProperties()=>new(TimeSpan.Zero,TimeSpan.FromSeconds(Session.Now.Seconds),DateTimeOffset.Now);
+  public Info GetPlaybackInfo()=>new(Session.Playing?GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing:GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused,1);
+  public Task<bool> TryPlayAsync(){Session.Playing=true;return Task.FromResult(true);}
+  public Task<bool> TryTogglePlayPauseAsync(){Session.Playing=!Session.Playing;Session.Log+="P";return Task.FromResult(true);}
+  Task<bool> Skip(int dir){
+   if(Session.Reject)return Task.FromResult(false);
+   Session.Log+=dir>0?"R":"L";
+   Session.Now=Radio.Step(Session.Now,dir);return Task.FromResult(true);
+  }
+  public Task<bool> TrySkipPreviousAsync()=>Skip(-1);
+  public Task<bool> TrySkipNextAsync()=>Skip(1);
+ }
+}
+namespace Road{
+ public partial class Main{
+  public async Task Simulation(){
+   const string path="sim-result.txt"; File.WriteAllText(path,"");
+   void Check(bool ok,string label){
+    File.AppendAllText(path,(ok?"PASS ":"FAIL ")+label+" @"+song?.Key+" msgs="+Session.Log+"\n");
+    if(!ok)throw new Exception(label);
+   }
+   async Task Sample(){readAt=0;await Tick();await Task.Delay(140);}
+   async Task Press(int key,int count){
+    for(int i=0;i<count;i++){
+     Session.Buttons=key;await Task.Delay(67);Session.Buttons=0;await Task.Delay(98);
+    }
+    await Task.Delay(count==1?430:110);
+   }
+   try{
+    const int l=64,r=128;
+    prefs.Show=false;StartPad();await Sample();
+    Check(song==Session.Now&&pad.Connected==1&&pad.Enabled,"initial");
+    await Press(l,1);await Sample();Check(Session.Log=="P"&&!status!.Playing,"single L3");
+    await Press(r,1);await Sample();Check(Session.Log=="PP"&&status!.Playing,"single R3");
+    await Press(r,2);Check(Session.Log=="PPR"&&loading,"R3 queued");
+    Session.Gone=true;await Sample();Check(status==null&&loading&&!pad.Enabled,"session gap");
+    Session.Gone=false;await Sample();Check(song==Session.Now&&song!.Page==66&&!loading&&pad.Enabled,"arrive 66");
+    await Press(l,2);await Sample();Check(Session.Log=="PPRL"&&song!.Page==65&&!loading,"return 65");
+    Session.Playing=false;Session.Now=Radio.Library[13];await Sample();Check(song==Session.Now,"paused at zero");
+    await Press(r,2);await Sample();Check(Session.Log=="PPRLR"&&song!.Page==15&&!loading,"same duration next");
+    await Press(l,2);await Sample();Check(Session.Log=="PPRLRL"&&song!.Page==14&&!loading,"same duration previous");
+    Session.Other=true;await Press(r,2);await Sample();Check(!pad.Enabled&&Session.Log=="PPRLRL"&&!loading,"unrelated video never controlled");
+    Session.Other=false;await Sample();Session.Reject=true;await Press(l,2);
+    Check(!sending&&!loading&&Session.Log=="PPRLRL","command refused");
+    Session.Reject=false;Session.MetaDelay=3400;await Press(r,2);Check(sending&&loading,"stalled metadata leaves dispatcher live");
+    await Task.Delay(3070);Check(!sending&&!loading,"3s command timeout");Session.MetaDelay=0;
+    await Task.Delay(500);Check(Session.Log=="PPRLRL","no stale skip after timeout");
+    await Press(r,2);await Sample();Check(Session.Log=="PPRLRLR"&&song!.Page==15&&!loading,"retry");
+    Session.Now=Radio.Library[196];Session.ScanDelay=3500;
+    var start=Environment.TickCount64;await Sample();
+    Check(Environment.TickCount64-start<1100&&chrome.Current!=null&&pad.Enabled,"slow Chrome tab enumeration does not block controller");
+    await Task.Delay(3550);await Sample();Check(song==Session.Now,"late page confirmed");
+   }catch(Exception e){File.AppendAllText(path,e.ToString());}finally{pad.Stop();}
+  }
+ }
+}

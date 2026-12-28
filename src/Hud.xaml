@@ -1,0 +1,48 @@
+<Window x:Class="Road.Hud" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" Topmost="True" Focusable="False" IsHitTestVisible="False" Width="458" Height="90" UseLayoutRounding="True" FontFamily="Microsoft YaHei UI" TextOptions.TextFormattingMode="Display" Title="弯道电台 · 迷你播放器">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Focusable" Value="False"/><Setter Property="Height" Value="32"/><Setter Property="Width" Value="38"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#F8F8FA"/><Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="Box" Background="{TemplateBinding Background}" CornerRadius="18"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="#49494F"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".55"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
+ <Border Background="#F218181B" CornerRadius="17" BorderBrush="#545458" BorderThickness="1" Padding="11">
+  <Grid>
+   <Grid.RowDefinitions><RowDefinition Height="66"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <Grid x:Name="Face" Background="Transparent">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="66"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Border CornerRadius="10" RenderOptions.BitmapScalingMode="HighQuality"><Border.Background><ImageBrush x:Name="Art" Stretch="UniformToFill"/></Border.Background></Border>
+    <Grid Grid.Column="2" Margin="0,1,6,2">
+     <DockPanel Height="20" VerticalAlignment="Top">
+      <TextBlock x:Name="Stamp" DockPanel.Dock="Right" Foreground="#AEAEB6" FontSize="12" FontFamily="Segoe UI" VerticalAlignment="Center" Margin="10,0,0,0"/>
+      <Path x:Name="Wave" Stroke="#F5B398" StrokeThickness="1.8" VerticalAlignment="Center" Margin="1,0,9,0" Data="M1,5 L1,10 M5,2 L5,13 M9,0 L9,15 M13,4 L13,11 M17,6 L17,9"/>
+      <TextBlock x:Name="Tagline" Foreground="#CACACF" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+     </DockPanel>
+     <TextBlock x:Name="Words" FontSize="20" FontWeight="Bold" Foreground="#FEFEFF" VerticalAlignment="Top" Margin="0,24,0,0" LineHeight="23" TextTrimming="CharacterEllipsis"/>
+     <Grid x:Name="Bar" Height="2" VerticalAlignment="Bottom">
+      <Border Background="#414145" CornerRadius="2"/>
+      <Border x:Name="Fill" HorizontalAlignment="Left" Background="#F6B69D" CornerRadius="2" Width="0"/>
+     </Grid>
+    </Grid>
+   </Grid>
+   <Grid Grid.Row="1" x:Name="Buttons" Margin="0,9,0,0" Visibility="Collapsed" Height="34">
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+     <Button x:Name="Lower" Content="−" FontSize="20" Width="32" ToolTip="减小音量"/>
+     <Button x:Name="Louder" Content="+" FontSize="18" Width="32" ToolTip="增大音量"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+     <Button x:Name="Back" ToolTip="上一首"><Path Fill="#F9F9F9" Data="M0 0 H2.5 V13 H0 Z M15 0 L4 6.5 L15 13 Z"/></Button>
+     <Button x:Name="Toggle" Background="White" Width="32" Margin="14,0" ToolTip="播放或暂停"><Path x:Name="PlaybackIcon" Fill="#16161A" Data="M0 0 H4 V13 H0 Z M7 0 H11 V13 H7 Z"/></Button>
+     <Button x:Name="Forward" ToolTip="下一首"><Path Fill="#F9F9F9" Data="M12 0 H15 V13 H12 Z M0 0 L11 6.5 L0 13 Z"/></Button>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+     <Button x:Name="Full" Content="&#xE8FD;" FontFamily="Segoe Fluent Icons" FontSize="15" Width="32" ToolTip="打开控制台"/>
+     <Button x:Name="Lock" Content="&#xE72E;" FontFamily="Segoe Fluent Icons" FontSize="14" Width="32" ToolTip="锁定并收起   Ctrl + Alt + K 解锁"/>
+    </StackPanel>
+   </Grid>
+  </Grid>
+ </Border>
+</Window>
