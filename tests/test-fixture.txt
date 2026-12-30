@@ -104,6 +104,28 @@ namespace Road{
     Check(attempts==2&&!running,"never resume a different page");
     playUntil=1;await Sample();
     Check(playExpected==null&&!loading&&note.Contains("未确认"),"timeout clears retries");
+    await OpenChrome(Radio.Library[21]);movingSince-=4500;
+    var targetPage=page;
+    ChromeLink.Mock=(cmd,target)=>{
+     if(cmd=="ensure"&&target==targetPage)attempts++;
+     return new("timeout");
+    };
+    nextRetry=0;await Sample();
+    Check(attempts==3&&Lyric.Text.Contains("扩展响应超时"),"timeout still issues a target-checked retry");
+    ChromeLink.Mock=(cmd,target)=>new("loading",targetPage.Key,reason:"frozen");
+    await Sample();
+    Check(Lyric.Text.Contains("冻结"),"frozen tab feedback");
+    ChromeLink.Mock=(cmd,target)=>new("loading",targetPage.Key,reason:"waking");
+    await Sample();
+    Check(Lyric.Text.Contains("唤醒"),"background wake feedback");
+    ChromeLink.Mock=(cmd,target)=>{
+     if(cmd=="ensure")attempts++;
+     return new("ready",targetPage.Key,pos,targetPage.Seconds,true);
+    };
+    await Sample();nextRetry=0;await Sample();
+    Check(attempts==4&&playExpected==targetPage,"non-advancing player still gets a wake attempt");
+    pos+=1;await Sample();
+    Check(playExpected==null&&startupHint=="","resume clears wake state");
    }catch(Exception e){File.AppendAllText(path,e.ToString());}finally{pad.Stop();}
   }
  }

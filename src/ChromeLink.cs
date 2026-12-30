@@ -7,7 +7,20 @@ using System.Threading;
 using System.Threading.Tasks;
 namespace Road;
 
-internal sealed record LinkReply(string state,string? key=null,double pos=0,double total=0,bool playing=false,bool muted=false){
+internal sealed record LinkReply(string state,string? key=null,double pos=0,double total=0,bool playing=false,bool muted=false,string? reason=null){
+ public string StartupHint=>state switch{
+  "timeout" or "error"=>"Chrome 扩展响应超时",
+  "empty" or "changed"=>"正在定位 MV 标签页",
+  "ready" when playing=>"正在确认播放进度",
+  "ready"=>"正在启动播放",
+  _=>reason switch{
+   "slow"=>"MV 标签页响应较慢",
+   "frozen"=>"MV 标签页已冻结",
+   "background"=>"等待后台播放器启动",
+   "waking"=>"正在唤醒 MV 标签页",
+   _=>"正在加载播放器"
+  }
+ };
  public Song? Track=>Radio.Library.FirstOrDefault(t=>t.Key==key);
  public RadioState? Playback=>state=="ready" && Track is Song t && total>0 && total<7200 && Math.Abs(t.Seconds-total)<=4
   ?new RadioState(t,Math.Clamp(pos,0,total),total,playing):null;

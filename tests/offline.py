@@ -52,5 +52,5 @@ with tempfile.TemporaryDirectory(dir=root.parent) as directory:
  subprocess.run([str(out/'RoadRadio.exe'),'--test'],cwd=out,timeout=60,check=True)
  result=(out/'sim-result.txt').read_text(encoding='utf-8-sig')
  print(result)
- if result.count('PASS ')!=27 or 'FAIL ' in result:
+ if result.count('PASS ')!=32 or 'FAIL ' in result:
   raise SystemExit('Offline integration check failed')

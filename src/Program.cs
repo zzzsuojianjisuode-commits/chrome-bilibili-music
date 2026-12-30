@@ -117,6 +117,7 @@ public partial class Main :Window{
  bool linked;
  long nextRetry;
  double? playSample;
+ string startupHint="";
  int requestVersion;
  Song? moveFrom,moveTarget;
  double fromTime,fromTotal;
@@ -230,14 +231,14 @@ public partial class Main :Window{
  }
  async Task Selected(){if(Songs.SelectedItem is Song s)await OpenChrome(s);}
  void CancelStart(){
-  requestVersion++;playUntil=0;playExpected=null;playSample=null;
+  requestVersion++;playUntil=0;playExpected=null;playSample=null;startupHint="";
  }
  void ExpectStart(Song target){
   chrome.Anchor=playExpected=target;
   var now=Environment.TickCount64;
   playUntil=now+20000;nextRetry=now+600;readAt=0;
   if(status?.Song!=target)BeginChange(target,"正在加载  ·  "+target.Name);
-  else {movingUntil=0;Notify("正在播放  ·  "+target.Name);}
+  else {movingUntil=0;Notify("正在确认播放  ·  "+target.Name);}
  }
  async Task OpenChrome(Song? requested,bool reveal=false){
   if(exiting)return;
@@ -284,23 +285,30 @@ public partial class Main :Window{
  async Task CheckStart(LinkReply? page){
   if(playExpected is not Song target)return;
   var now=Environment.TickCount64;
+  startupHint=page?.StartupHint??"正在连接 Chrome";
   if(now>=playUntil){
+   var failure=page?.state is "timeout" or "error"?"Chrome 扩展响应超时，请重新加载扩展":
+    page?.reason is "background" or "frozen" or "waking"?"后台启动未确认，请检查 MV 标签页":
+    "播放未确认，请检查 Chrome 的自动播放或网络";
    CancelStart();movingUntil=0;
-   Notify("播放未确认，请检查 Chrome 的自动播放或网络");return;
+   Notify(failure);return;
   }
-  bool matched=status?.Song==target;
+  bool matched=status?.Song==target && (page==null||page.state=="ready");
   if(matched&&status!.Playing){
    if(playSample is double before&&status.Position>before+.05){
     Probe("playing "+target.Key);CancelStart();
     if(page?.muted==true)Notify("Chrome 播放页已静音");
-   }else playSample=status.Position;
-   return;
-  }
-  playSample=null;
+    else noteUntil=0;
+    return;
+   }
+   if(playSample==null){playSample=status.Position;return;}
+   playSample=status.Position;
+   if(page==null)return;
+  }else playSample=null;
   if(now<nextRetry)return;
   nextRetry=now+1250;
   if(page!=null){
-   if(page.Track==target&&page.state is "loading" or "ready")
+   if(page.state=="timeout" || (page.Track==target&&page.state is "loading" or "ready"))
     await ChromeLink.Send("ensure",target);
   }else if(matched){
    var radio=chrome;
@@ -396,6 +404,9 @@ public partial class Main :Window{
       status=page.Playback;
       if(status?.Song!=null)chrome.Anchor=status.Song;
       readAt=Environment.TickCount64;
+     }else if(playExpected!=null){
+      // The previous track is not proof of a successful switch.
+      status=null;readAt=Environment.TickCount64;
      }
     }else{
      var activeRadio=chrome;
@@ -448,7 +459,7 @@ public partial class Main :Window{
   if(loading&&!pending){
    bool slow=now-movingSince>3800;
    var name=moveTarget?.Name??"正在切换";
-   var hint=slow?"等待 B 站加载   ·   "+(now-movingSince)/1000+" s":transition;
+   var hint=slow?(startupHint.Length>0?startupHint:"等待 Chrome 切歌")+"   ·   "+(now-movingSince)/1000+" s":transition;
    Now.Text=name;Artist.Text=moveTarget?.Artist??"Chrome";Lyric.Text=hint;
    Progress.Value=0;TimeLabel.Text="00:00";EndLabel.Text="--:--";
    Artwork(CoverFor(moveTarget));
