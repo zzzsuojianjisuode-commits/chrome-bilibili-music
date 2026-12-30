@@ -22,7 +22,7 @@ function setup(){
     action:{setBadgeText(){},onClicked:event},alarms:{onAlarm:event},
     tabs:{
       onActivated:{addListener:f=>{callbacks.active=f;}},
-      query:async q=>tabs.filter(t=>q.active?t.active&&t.windowId===q.windowId:t.url),
+      query:async q=>tabs.filter(t=>q.active?t.active&&(q.lastFocusedWindow||t.windowId===q.windowId):t.url),
       get:async id=>tabs.find(t=>t.id===id),
       update:async(id,props)=>{
         calls.push(["update",id,{...props}]);
@@ -31,6 +31,7 @@ function setup(){
       },
       create:async props=>{
         calls.push(["create",{...props}]);
+        if(props.active) for(const t of tabs) t.active=false;
         const tab={id:19,...props};tabs.push(tab);return tab;
       },
     },
@@ -199,4 +200,35 @@ test("no notification after navigation or on an unrelated site",()=>{
     s.context.location={href};
     assert.equal(s.context.startHiddenPlayer(jay,5000),false);
   }
+});
+test("first load in minimized Chrome starts selected, restores and reuses the tab",async()=>{
+  const s=setup();
+  s.win.state="minimized";
+  s.tabs.push({id:1,active:true,windowId:7,url:"https://example.org/"});
+  await s.send("resume",jay);
+  assert.deepEqual(s.calls,[["create",{url:s.url(jay),active:true,windowId:7}]]);
+  await s.send("ensure",jay);
+  await s.timers.find(t=>t.ms===900).fn();
+  assert.equal(s.tabs[0].active,true);
+  await s.send("select",lee);
+  assert.equal(s.tabs.length,2);
+  assert.equal(s.tabs[0].active,true);
+});
+test("first load leaves focused, private and non-minimized windows alone",async()=>{
+  for (const options of [{focused:true},{incognito:true},{state:"normal"}]) {
+    const s=setup();
+    Object.assign(s.win,{state:"minimized"},options);
+    s.tabs.push({id:1,active:true,windowId:7,url:"https://example.org/"});
+    await s.send("select",lee);
+    assert.deepEqual(s.calls,[["create",{url:s.url(lee),active:false}]]);
+  }
+});
+test("no forced tab restoration after user returns during first load",async()=>{
+  const s=setup();
+  s.win.state="minimized";
+  s.tabs.push({id:1,active:true,windowId:7,url:"https://example.org/"});
+  await s.send("select",jay);
+  s.callbacks.focus(7);
+  await s.timers.find(t=>t.ms===15000).fn();
+  assert.equal(s.calls.length,1);
 });

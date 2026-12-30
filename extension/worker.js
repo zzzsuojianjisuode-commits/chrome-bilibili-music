@@ -6,8 +6,7 @@ const patterns = [...limits.keys()].map(bv => origin + "/video/" + bv + "*");
 let lastTab, port, queue = Promise.resolve(), reading, retry, wake;
 let wakes=0, nudges=0;
 
-// Only wake a tab after retries from the desktop. Never raise a window or
-// change the active tab in a window the user is interacting with.
+// Never raise a window or change the tab the user is interacting with.
 async function restore(ticket) {
   if (wake!==ticket) return;
   try {
@@ -26,6 +25,30 @@ chrome.tabs.onActivated.addListener(({tabId,windowId})=>{
 chrome.windows.onFocusChanged.addListener(id=>{
   if (wake?.windowId===id) wake=null;
 });
+// A tab created inactive can stall before its first script even runs.
+// Select it at creation only inside an already minimized, unfocused window.
+async function createPlayer(key,expires) {
+  const url=urlFor(key);
+  let previous;
+  try {
+    const [candidate]=await chrome.tabs.query({lastFocusedWindow:true,active:true});
+    if (!wake && candidate && !candidate.incognito && !candidate.discarded && !candidate.frozen) {
+      const [win,prior]=await Promise.all([chrome.windows.get(candidate.windowId),chrome.tabs.get(candidate.id)]);
+      if (win.type==="normal" && win.state==="minimized" && !win.focused && !win.incognito &&
+          prior.active && prior.windowId===win.id) previous=prior;
+    }
+  } catch { /* Default to the inactive path if the window cannot be checked. */ }
+  if (Date.now()>=expires) return {state:"timeout"};
+  const created=await chrome.tabs.create(previous?
+    {url,windowId:previous.windowId,active:true}:{url,active:false});
+  lastTab=created.id;
+  if (previous && created.active && created.windowId===previous.windowId) {
+    const ticket=wake={id:created.id,previous:previous.id,windowId:previous.windowId};
+    retry={id:created.id,key,since:Date.now(),used:true};
+    setTimeout(()=>restore(ticket),15000);
+  }
+  return {state:"loading",key};
+}
 async function wakeIfNeeded(tab,key,expires) {
   if (wake || tab.active) return;
   if (retry?.id!==tab.id || retry.key!==key) {
@@ -138,7 +161,7 @@ function player(cmd,key,expires) {
           total:video.duration, pos:video.currentTime, muted:video.muted || video.volume === 0};
 }
 async function dispatch({cmd,key},expires=Date.now()+2000) {
-  if (cmd === "ping") return {state:"connected",version:"1.1.1",wakes,nudges};
+  if (cmd === "ping") return {state:"connected",version:"1.1.2",wakes,nudges};
   if (!["select","resume","ensure","state","pause"].includes(cmd)) return {state:"invalid"};
   if ((cmd==="select" || cmd==="resume" || cmd==="ensure") && !urlFor(key)) return {state:"invalid"};
   const tabs=(await chrome.tabs.query({url:patterns})).filter(t=>!t.incognito && keyFor(t.url));
@@ -159,9 +182,7 @@ async function dispatch({cmd,key},expires=Date.now()+2000) {
         return {state:"loading",key:keyFor(old.pendingUrl)};
       }
     }
-    const created=await chrome.tabs.create({url:urlFor(key),active:false});
-    lastTab=created.id;
-    return {state:"loading",key};
+    return createPlayer(key,expires);
   }
   if (cmd!=="state") lastTab=tab.id;
   const current=await chrome.tabs.get(tab.id);
